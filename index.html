@@ -8109,13 +8109,15 @@ function bkStudentsFromTable(rows, roles, subj, headRow){
   return { list:out, merged };
 }
 /* ---------- 글(PDF·붙여넣기) → 학생 ---------- */
+const BK_SURNAME="김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은편용예봉경사부";
+/* '1 김민준 …'처럼 번호 뒤에 바로 이름(흔한 성 + 두 글자)이 오는 줄 — PDF 명렬표에서 흔함. 번호가 차례대로일 때만 쓴다 */
+const BK_NUM_NAME = new RegExp("^\\s*(\\d{1,2})\\s+(["+BK_SURNAME+"][가-힣]{2})(?![가-힣])(?<![을를이가은는에의과와로도만함음임됨])[\\s,]*");
 const BK_SPLIT = [
   /^\s*■\s*/,
   /^\s*(\d{1,2})\s*번(?!째)[\s.:)]*/,
   /^\s*([1-3]\d{2,4})(?!\d)(?![.)]\s*\d)[\s.:)]+/,
   /^\s*(\d{1,2})[.)](?!\d)\s*/,
 ];
-const BK_SURNAME="김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은편용예봉경사부";
 function bkSplitText(text, by, mark){
   const lines=text.replace(/\r\n?/g,"\n").split("\n");
   let re=null;
@@ -8123,6 +8125,9 @@ function bkSplitText(text, by, mark){
   else if(by==="auto"){
     let best=null;
     BK_SPLIT.forEach(r=>{ const n=lines.filter(l=>r.test(l)).length; if(n>=2 && (!best || n>best.n)) best={r,n}; });
+    { const ids=lines.map(l=>l.match(BK_NUM_NAME)).filter(Boolean).map(m=>+m[1]);       // 번호+이름 줄: 차례대로 이어질 때만
+      let seq=0; for(let i=1;i<ids.length;i++) if(ids[i]===ids[i-1]+1) seq++;
+      if(ids.length>=2 && seq>=Math.max(1, Math.ceil((ids.length-1)*0.7)) && (!best || ids.length>best.n)) best={r:BK_NUM_NAME, n:ids.length}; }
     if(!best) return bkSplitText(text,"blank");
     re=best.r;
   }
@@ -8133,7 +8138,7 @@ function bkSplitText(text, by, mark){
     let cur=null;
     lines.forEach(l=>{
       const m=l.match(re);
-      if(m){ cur={id:(m[1]||"").trim(), name:"", body:l.slice(m[0].length).trim()}; out.push(cur); }
+      if(m){ cur={id:(m[1]||"").trim(), name:(re===BK_NUM_NAME ? m[2] : ""), body:l.slice(m[0].length).trim()}; out.push(cur); }
       else if(cur && l.trim()) cur.body += (cur.body ? "\n" : "") + l.trim();
     });
   }
@@ -8141,8 +8146,10 @@ function bkSplitText(text, by, mark){
   out.forEach(s=>{
     const m=s.body.match(/^([가-힣]{2,4})(?:\s*[,:)\]\t]\s*|\s*\n|\s*$)/);
     if(m){ s.name=m[1]; s.body=s.body.slice(m[0].length).trim(); return; }
-    const m2=s.body.match(/^([가-힣]{3})\s+/);       // 이름일지도 모르는 말 — 지우지 않고 알리기만 한다
-    if(m2 && BK_SURNAME.includes(m2[1][0]) && !/[을를이가은는에의과와로도만함음임됨]$/.test(m2[1])) s.maybe=m2[1];
+    const m2=s.body.match(/^([가-힣]{3})\s+/);       // 이름처럼 보이는 말 — 번호·학번 바로 뒤면 이름으로 떼어 가리고, 아니면 알리기만 한다
+    if(m2 && BK_SURNAME.includes(m2[1][0]) && !/[을를이가은는에의과와로도만함음임됨]$/.test(m2[1])){
+      if(s.id && !s.name){ s.name=m2[1]; s.body=s.body.slice(m2[0].length).trim(); } else s.maybe=m2[1];
+    }
   });
   return out.filter(s=>s.body);
 }
